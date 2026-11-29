@@ -1,0 +1,1888 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Presiden Simulator 1</title>
+    <!-- Tailwind CSS untuk styling UI responsif & modern -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- D3.js & TopoJSON untuk merender peta dunia interaktif -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/topojson-client@3"></script>
+    <!-- Font Awesome untuk ikon-ikon strategi & diplomasi -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Inter & Rajdhani untuk kesan taktis/strategi -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0b1120;
+            color: #f8fafc;
+            overflow: hidden;
+            user-select: none;
+        }
+        .font-tactical {
+            font-family: 'Rajdhani', sans-serif;
+        }
+        /* Styling Peta SVG */
+        #map-container {
+            width: 100vw;
+            height: 100vh;
+            background: radial-gradient(circle at center, #111c33 0%, #060a14 100%);
+            cursor: grab;
+        }
+        #map-container:active {
+            cursor: grabbing;
+        }
+        .country {
+            stroke: #1e293b;
+            stroke-width: 0.5px;
+            transition: fill 0.25s ease, stroke 0.2s ease;
+            cursor: pointer;
+        }
+        .country:hover {
+            stroke: #fbbf24;
+            stroke-width: 1.2px;
+            filter: brightness(1.25);
+        }
+        .country.selected-target {
+            stroke: #ffffff;
+            stroke-width: 1.5px;
+            filter: brightness(1.3);
+        }
+        /* Label Nama Negara di Peta */
+        .country-label {
+            fill: #f8fafc;
+            font-family: 'Inter', sans-serif;
+            font-weight: 600;
+            text-anchor: middle;
+            pointer-events: none;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.85);
+            transition: opacity 0.2s ease;
+        }
+        /* Scrollbar kustom untuk panel */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        /* Animasi Glassmorphism & Modal */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.88);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(51, 65, 85, 0.7);
+        }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 12px rgba(239, 68, 68, 0.4); }
+            50% { box-shadow: 0 0 22px rgba(239, 68, 68, 0.8); }
+        }
+        .war-pulse {
+            animation: pulseGlow 2s infinite;
+        }
+    </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+
+    <!-- ==================== OVERLAY PEMILIHAN NEGARA AWAL ==================== -->
+    <div id="start-screen" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-md p-4">
+        <div class="glass-panel w-full max-w-2xl rounded-2xl p-6 md:p-8 shadow-2xl border border-slate-700/80 flex flex-col max-h-[90vh]">
+            <div class="text-center mb-6">
+                <div class="inline-flex items-center justify-center w-14 h-14 rounded-full bg-amber-500/20 text-amber-400 mb-3 border border-amber-500/40">
+                    <i class="fa-solid fa-earth-americas text-2xl"></i>
+                </div>
+                <h1 class="text-3xl md:text-4xl font-bold font-tactical tracking-wider text-white uppercase">
+                    Presiden Simulator <span class="text-amber-400">1</span>
+                </h1>
+                <p id="start-subtitle-text" class="text-slate-400 text-sm md:text-base mt-1">
+                    Pilih 1 dari 193 negara berdaulat di dunia. Setiap negara memiliki kekuatan ekonomi, anggaran, dan militer yang berbeda.
+                </p>
+            </div>
+
+            <!-- Pencarian Negara -->
+            <div class="relative mb-4">
+                <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3.5 text-slate-400"></i>
+                <input type="text" id="country-search-input" placeholder="Cari nama negara (contoh: Indonesia, United States, Japan, Brazil)..." 
+                    class="w-full bg-slate-900/90 border border-slate-700 rounded-xl py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400 transition">
+            </div>
+
+            <!-- Daftar Negara -->
+            <div id="country-selection-list" class="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5 pr-1 mb-4 min-h-[220px]">
+                <div class="col-span-full text-center py-8 text-slate-400">
+                    <i class="fa-solid fa-circle-notch fa-spin text-2xl text-amber-400 mb-2"></i>
+                    <p>Memuat data peta 193 negara dunia...</p>
+                </div>
+            </div>
+
+            <div class="text-xs text-slate-500 text-center">
+                Tips: Anda juga bisa klik negara langsung di peta setelah masuk ke permainan, atau gunakan fitur zoom & geser.
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== HUD ATAS (STATUS NEGARA PEMAIN) ==================== -->
+    <header id="top-hud" class="hidden fixed top-0 left-0 right-0 z-20 p-3 md:p-4 pointer-events-none">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            
+            <!-- Info Negara Pemain -->
+            <div class="glass-panel pointer-events-auto rounded-xl px-3.5 py-2 flex items-center gap-3 shadow-lg">
+                <button onclick="backToCountrySelection()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition border border-slate-700" title="Ganti Negara / Kembali ke Pilihan Negara">
+                    <i class="fa-solid fa-arrow-rotate-left text-xs"></i>
+                </button>
+                <div class="w-9 h-9 rounded-lg bg-emerald-500/20 border border-emerald-500/50 flex items-center justify-center text-emerald-400 font-bold text-sm" id="player-code-badge">
+                    IDN
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="font-bold text-sm md:text-base text-white" id="player-country-name">Indonesia</span>
+                        <span id="player-un-badge" class="text-[11px] px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-medium">
+                            <i class="fa-solid fa-globe mr-1"></i>Anggota PBB
+                        </span>
+                        <span id="player-unsc-badge" class="hidden text-[11px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold">
+                            <i class="fa-solid fa-star mr-1"></i>Dewan Keamanan PBB
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-3 text-xs text-slate-300 mt-0.5">
+                        <span title="Kas Negara"><i class="fa-solid fa-coins text-amber-400 mr-1"></i><span id="player-money" class="font-semibold text-amber-300">$0</span></span>
+                        <span title="Pendapatan per Bulan"><i class="fa-solid fa-arrow-trend-up text-emerald-400 mr-1"></i><span id="player-income" class="text-emerald-300">+$0/bln</span></span>
+                        <span title="Kekuatan Militer"><i class="fa-solid fa-shield-halved text-sky-400 mr-1"></i><span id="player-military" class="text-sky-300">0</span></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kontrol Waktu, Kebijakan Presiden & Rekrut Militer -->
+            <div class="glass-panel pointer-events-auto rounded-xl px-3 py-2 flex items-center gap-2 shadow-lg">
+                <div class="text-right mr-1 hidden sm:block">
+                    <div class="text-[11px] text-slate-400 uppercase tracking-wider" id="txt-date-label">Tanggal Dunia</div>
+                    <div class="text-sm font-bold font-tactical text-white" id="game-date">Januari 2026</div>
+                </div>
+
+                <!-- Pilihan Bahasa (ID / EN) -->
+                <button onclick="toggleLanguage()" class="bg-slate-800 hover:bg-slate-700 active:scale-95 text-amber-400 text-xs font-bold px-2.5 py-2 rounded-lg transition border border-slate-700" title="Ganti Bahasa (ID / EN)">
+                    <i class="fa-solid fa-language mr-1"></i><span id="lang-btn-text">ID</span>
+                </button>
+
+                <!-- Tombol Kebijakan Presiden -->
+                <button onclick="openPoliciesModal()" class="bg-violet-600 hover:bg-violet-500 active:scale-95 text-white text-xs font-semibold px-3 py-2 rounded-lg transition flex items-center gap-1.5 shadow border border-violet-400/40" title="Dekrit & Aturan Presiden">
+                    <i class="fa-solid fa-scroll"></i>
+                    <span class="hidden md:inline" id="btn-policies-label">Aturan Negara</span>
+                </button>
+
+                <!-- Tombol Markas PBB (Voting Majelis Umum & Dewan Keamanan) -->
+                <button onclick="openUNModal()" class="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-semibold px-3 py-2 rounded-lg transition flex items-center gap-1.5 shadow border border-indigo-400/40" title="Buka Sidang & Voting PBB">
+                    <i class="fa-solid fa-landmark-flag"></i>
+                    <span id="btn-un-label">Sidang PBB</span>
+                </button>
+
+                <!-- Tombol Rekrut Tentara -->
+                <button onclick="recruitMilitary()" class="bg-sky-600 hover:bg-sky-500 active:scale-95 text-white text-xs font-semibold px-3 py-2 rounded-lg transition flex items-center gap-1.5 shadow" title="Tambah +50 Kekuatan Militer">
+                    <i class="fa-solid fa-person-military-rifle"></i>
+                    <span class="hidden md:inline" id="btn-recruit-label">Rekrut Militer</span>
+                    <span class="bg-sky-900/60 px-1.5 py-0.5 rounded text-[11px]" id="recruit-cost-label">$50M</span>
+                </button>
+
+                <!-- Tombol Bikin Provinsi Baru & Edit Identitas -->
+                <button onclick="openCustomProvinceModal()" class="bg-teal-600 hover:bg-teal-500 active:scale-95 text-white text-xs font-semibold px-3 py-2 rounded-lg transition flex items-center gap-1.5 shadow" title="Bikin Provinsi Baru & Edit Negara">
+                    <i class="fa-solid fa-map-location-dot"></i>
+                    <span class="hidden md:inline" id="btn-manage-label">Kelola Negara</span>
+                </button>
+
+                <!-- Tombol Lanjut Giliran (Bulan Berikutnya) -->
+                <button onclick="nextTurn()" class="bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 text-xs md:text-sm font-bold px-3.5 py-2 rounded-lg transition flex items-center gap-1.5 shadow-md">
+                    <span id="btn-next-turn-label">Lanjut Bulan</span>
+                    <i class="fa-solid fa-forward"></i>
+                </button>
+            </div>
+
+        </div>
+    </header>
+
+    <!-- ==================== BANNER PERINGATAN DARURAT SAAT NEGARA DISERANG ==================== -->
+    <div id="under-attack-banner" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-2rem)] max-w-xl pointer-events-auto">
+        <div class="bg-rose-950/95 border-2 border-rose-500 rounded-2xl p-3.5 shadow-2xl war-pulse flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-rose-600/30 border border-rose-400 flex items-center justify-center text-rose-300 text-xl shrink-0 animate-bounce">
+                    <i class="fa-solid fa-radiation"></i>
+                </div>
+                <div>
+                    <div class="text-xs font-bold uppercase tracking-wider text-rose-300 flex items-center gap-1.5">
+                        <span>PERINGATAN SERANGAN MILITER!</span>
+                    </div>
+                    <p id="under-attack-text" class="text-xs text-white mt-0.5 leading-snug">
+                        Negara Anda sedang diserang! Armada musuh menuju wilayah kedaulatan Anda.
+                    </p>
+                </div>
+            </div>
+            <button onclick="dismissAttackBanner()" class="px-2.5 py-1.5 rounded-lg bg-rose-800/80 hover:bg-rose-700 text-white text-xs font-semibold shrink-0 transition">
+                Tutup
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== LEGENDA PETA & SEARCH CEPAT (KIRI BAWAH) ==================== -->
+    <div id="bottom-left-hud" class="hidden fixed bottom-4 left-4 z-20 flex flex-col gap-2 pointer-events-none">
+        <!-- Cari Negara Cepat di Peta -->
+        <div class="glass-panel pointer-events-auto rounded-xl p-2 shadow-lg w-60">
+            <div class="relative">
+                <i class="fa-solid fa-search absolute left-2.5 top-2.5 text-slate-400 text-xs"></i>
+                <input type="text" id="ingame-search" placeholder="Cari & sorot negara..." 
+                    class="w-full bg-slate-900/80 border border-slate-700 rounded-lg py-1.5 pl-8 pr-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400">
+            </div>
+            <div id="ingame-search-results" class="hidden mt-1.5 max-h-36 overflow-y-auto divide-y divide-slate-800 text-xs"></div>
+        </div>
+
+        <!-- Legenda Warna -->
+        <div class="glass-panel pointer-events-auto rounded-xl px-3 py-2 text-[11px] text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1 shadow-lg">
+            <div class="flex items-center gap-1.5"><span id="legend-player-color" class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>Warna Negara Anda</div>
+            <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>Sedang Perang</div>
+            <button onclick="toggleMapLabels()" id="btn-toggle-labels" class="ml-auto text-amber-400 hover:text-amber-300 font-semibold underline">
+                Label Nama: ON
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== LOG BERITA DUNIA (KANAN BAWAH) ==================== -->
+    <div id="news-log-container" class="hidden fixed bottom-4 right-4 z-20 w-72 md:w-80 pointer-events-none">
+        <div class="glass-panel pointer-events-auto rounded-xl p-3 shadow-lg">
+            <div class="flex items-center justify-between text-xs font-semibold text-slate-300 mb-1.5 border-b border-slate-700/80 pb-1">
+                <span><i class="fa-solid fa-newspaper text-amber-400 mr-1.5"></i>Berita Geopolitik</span>
+                <span class="text-[10px] text-slate-400" id="total-countries-alive">193 Negara Berdaulat</span>
+            </div>
+            <div id="news-feed" class="h-24 overflow-y-auto space-y-1.5 text-[11px] text-slate-300 pr-1">
+                <div class="text-slate-400 italic">Klik negara mana pun di peta untuk membuka menu diplomasi & perang.</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== PANEL GUI INTERAKSI NEGARA (SAAT NEGARA DIKLIK) ==================== -->
+    <aside id="country-gui-panel" class="hidden fixed top-20 right-4 z-30 w-[calc(100vw-2rem)] sm:w-96 glass-panel rounded-2xl shadow-2xl border border-slate-600/80 overflow-hidden transition-all duration-200">
+        <!-- Header Panel Negara -->
+        <div class="bg-slate-900/90 px-4 py-3.5 border-b border-slate-700/80 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div id="target-flag-badge" class="w-10 h-10 rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center font-bold text-sm text-amber-400">
+                    USA
+                </div>
+                <div>
+                    <h2 id="target-name" class="font-bold text-base text-white leading-tight">United States</h2>
+                    <div class="flex items-center gap-2 mt-0.5">
+                        <span id="target-status-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-200 font-medium">Netral</span>
+                        <span id="target-controller-text" class="text-[11px] text-slate-400"></span>
+                    </div>
+                </div>
+            </div>
+            <button onclick="closeCountryGUI()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <!-- Statistik Ekonomi & Militer Negara Target -->
+        <div class="p-4 space-y-4 max-h-[72vh] overflow-y-auto">
+            <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="bg-slate-900/75 border border-slate-800 rounded-xl p-2.5">
+                    <div class="text-[10px] text-slate-400 uppercase">Kas Negara</div>
+                    <div id="target-money" class="text-sm font-bold text-amber-400 mt-0.5">$0</div>
+                </div>
+                <div class="bg-slate-900/75 border border-slate-800 rounded-xl p-2.5">
+                    <div class="text-[10px] text-slate-400 uppercase">Pendapatan</div>
+                    <div id="target-income" class="text-sm font-bold text-emerald-400 mt-0.5">+$0/bln</div>
+                </div>
+                <div class="bg-slate-900/75 border border-slate-800 rounded-xl p-2.5">
+                    <div class="text-[10px] text-slate-400 uppercase">Militer</div>
+                    <div id="target-military" class="text-sm font-bold text-sky-400 mt-0.5">0</div>
+                </div>
+            </div>
+
+            <!-- Bar Hubungan Diplomatik -->
+            <div class="bg-slate-900/75 border border-slate-800 rounded-xl p-3">
+                <div class="flex justify-between items-center text-xs mb-1.5">
+                    <span class="text-slate-300 font-medium"><i class="fa-solid fa-handshake-angle text-indigo-400 mr-1.5"></i>Hubungan Diplomatik</span>
+                    <span id="target-relation-val" class="font-bold text-white">0 / 100</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                    <div id="target-relation-bar" class="h-full bg-indigo-500 transition-all duration-300" style="width: 50%;"></div>
+                </div>
+                <div class="flex justify-between text-[10px] text-slate-500 mt-1">
+                    <span>Bermusuhan (-100)</span>
+                    <span>Netral (0)</span>
+                    <span>Sangat Akrab (+100)</span>
+                </div>
+            </div>
+
+            <!-- Indikator Perjanjian Aktif & Letak Ibu Kota -->
+            <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-300 flex items-center justify-between">
+                <span><i class="fa-solid fa-city text-amber-400 mr-1.5"></i>Ibu Kota Saat Ini:</span>
+                <span id="target-capital-display" class="font-bold text-amber-300">Jakarta</span>
+            </div>
+
+            <div id="target-treaties-box" class="flex flex-wrap gap-2 text-xs">
+                <!-- Diisi dinamis lewat JS -->
+            </div>
+
+            <!-- Aksi Diplomasi, Ekonomi & Militer (Jika bukan negara milik pemain sendiri) -->
+            <div id="target-actions-container" class="space-y-2.5 pt-1">
+                <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Tindakan Diplomatik & Ekonomi</div>
+                
+                <!-- 1. Perjanjian Perdagangan -->
+                <button id="btn-trade" onclick="proposeTrade()" class="w-full flex items-center justify-between bg-teal-600/20 hover:bg-teal-600/35 border border-teal-500/40 text-teal-200 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition">
+                    <span class="flex items-center gap-2"><i class="fa-solid fa-ship text-teal-400 text-sm"></i> Perjanjian Perdagangan</span>
+                    <span class="text-[11px] bg-teal-950/80 px-2 py-0.5 rounded text-teal-300" id="trade-bonus-hint">+Pendapatan</span>
+                </button>
+
+                <!-- 1b. Jual & Beli Barang (Komoditas) -->
+                <div class="bg-slate-900/80 border border-teal-500/40 rounded-xl p-2.5">
+                    <div class="text-xs font-semibold text-teal-300 mb-1.5 flex items-center gap-1.5">
+                        <i class="fa-solid fa-boxes-stacked"></i> Perdagangan Barang (Komoditas)
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="buyCommodityGoods()" class="bg-teal-600/20 hover:bg-teal-600/35 border border-teal-500/40 text-teal-200 py-1.5 rounded-lg text-xs font-semibold transition">
+                            <i class="fa-solid fa-cart-shopping mr-1"></i> Beli Barang
+                        </button>
+                        <button onclick="sellCommodityGoods()" class="bg-teal-600/20 hover:bg-teal-600/35 border border-teal-500/40 text-teal-200 py-1.5 rounded-lg text-xs font-semibold transition">
+                            <i class="fa-solid fa-store mr-1"></i> Jual Barang
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. Perjanjian Militer (Aliansi) -->
+                <button id="btn-alliance" onclick="proposeAlliance()" class="w-full flex items-center justify-between bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-200 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition">
+                    <span class="flex items-center gap-2"><i class="fa-solid fa-shield-halved text-sky-400 text-sm"></i> Perjanjian Militer (Aliansi)</span>
+                    <span class="text-[11px] bg-sky-950/80 px-2 py-0.5 rounded text-sky-300">Butuh Hubungan +30</span>
+                </button>
+
+                <!-- 2b. Kirim / Minta Tentara Bantuan Sekutu (Muncul jika sudah Aliansi Militer) -->
+                <div id="alliance-troops-box" class="hidden grid grid-cols-2 gap-2">
+                    <button onclick="sendTroopsToAlly()" class="w-full flex items-center justify-center gap-1 bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/50 text-indigo-200 py-2 rounded-xl text-[11px] font-semibold transition">
+                        <i class="fa-solid fa-ferry"></i> Kirim Pasukan
+                    </button>
+                    <button id="btn-request-troops" onclick="requestTroopsFromAlly()" class="w-full flex items-center justify-center gap-1 bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/50 text-sky-200 py-2 rounded-xl text-[11px] font-semibold transition">
+                        <i class="fa-solid fa-truck-fast"></i> Minta Pasukan
+                    </button>
+                </div>
+
+                <!-- 3. Kasih Uang (Bantuan Ekonomi) -->
+                <div class="bg-slate-900/80 border border-slate-700/80 rounded-xl p-2.5">
+                    <div class="flex items-center justify-between text-xs mb-2">
+                        <span class="text-amber-300 font-semibold"><i class="fa-solid fa-hand-holding-dollar mr-1.5"></i>Kasih Uang / Bantuan Dana</span>
+                        <span class="text-[11px] text-slate-400">+Hubungan Diplomatik</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button onclick="sendMoney(0.05)" class="bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 py-1.5 rounded-lg text-xs font-semibold transition" id="btn-gift-small">
+                            Kecil
+                        </button>
+                        <button onclick="sendMoney(0.15)" class="bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 py-1.5 rounded-lg text-xs font-semibold transition" id="btn-gift-med">
+                            Sedang
+                        </button>
+                        <button onclick="sendMoney(0.30)" class="bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 py-1.5 rounded-lg text-xs font-semibold transition" id="btn-gift-large">
+                            Besar
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 4. Menyerang Negara -->
+                <div class="pt-2 border-t border-slate-800 space-y-2">
+                    <div id="un-status-hint" class="hidden text-[11px] px-3 py-2 rounded-lg border"></div>
+                    <button id="btn-attack" onclick="openAttackWarningModal()" class="w-full bg-rose-600 hover:bg-rose-500 active:scale-98 text-white font-bold py-3 px-4 rounded-xl text-sm shadow-lg shadow-rose-950/50 transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-jet-fighter-up"></i>
+                        <span>SERANG NEGARA INI</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Pesan jika mengklik negara sendiri atau wilayah yang dikuasai -->
+            <div id="own-country-message" class="hidden text-center py-4 bg-emerald-950/30 border border-emerald-500/30 rounded-xl p-3 space-y-2">
+                <div>
+                    <i class="fa-solid fa-crown text-amber-400 text-xl mb-1"></i>
+                    <p class="text-xs text-emerald-200 font-medium" id="own-region-title">Ini adalah wilayah kedaulatan negara Anda.</p>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Ibu kota saat ini: <b id="current-capital-name" class="text-white">Jakarta</b></p>
+                </div>
+                <!-- Tombol Buka Menu Pindah Ibu Kota -->
+                <button onclick="openMoveCapitalModal()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow">
+                    <i class="fa-solid fa-city"></i>
+                    <span>Pilih Lokasi Ibu Kota Baru (Butuh $100M & 2 Tahun)</span>
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ==================== MODAL PILIH LOKASI PEMINDAHAN IBU KOTA ==================== -->
+    <div id="move-capital-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+        <div class="glass-panel w-full max-w-lg rounded-2xl p-6 border-2 border-emerald-500/60 shadow-2xl flex flex-col max-h-[85vh]">
+            <div class="flex items-center justify-between border-b border-slate-700/80 pb-3 mb-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-emerald-300 text-lg">
+                        <i class="fa-solid fa-city"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold font-tactical uppercase tracking-wide text-white">
+                            Pusat Rencana Ibu Kota Baru
+                        </h2>
+                        <p class="text-xs text-slate-400">Biaya Pembangunan: <b class="text-amber-400">$100M</b> • Waktu: <b class="text-sky-400">2 Tahun</b></p>
+                    </div>
+                </div>
+                <button onclick="closeMoveCapitalModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div id="capital-status-notice" class="mb-3"></div>
+
+            <div class="text-xs font-semibold text-slate-300 mb-1.5">Pilih Wilayah / Provinsi Kedaulatan Anda sebagai Ibu Kota Baru:</div>
+            <div id="capital-candidates-list" class="flex-1 overflow-y-auto space-y-2 pr-1 max-h-56">
+                <!-- Diisi dinamis lewat JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL KEBIJAKAN PRESIDEN (ATURAN NEGARA) ==================== -->
+    <div id="policies-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+        <div class="glass-panel w-full max-w-xl rounded-2xl p-6 border-2 border-violet-500/60 shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="flex items-center justify-between border-b border-slate-700/80 pb-3 mb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-violet-500/20 border border-violet-400/50 flex items-center justify-center text-violet-300 text-xl">
+                        <i class="fa-solid fa-scroll"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-xl font-bold font-tactical uppercase tracking-wide text-white">
+                            Dekrit & Aturan Presiden
+                        </h2>
+                        <p class="text-xs text-slate-400">Terapkan undang-undang nasional untuk memajukan negara Anda</p>
+                    </div>
+                </div>
+                <button onclick="closePoliciesModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="overflow-y-auto space-y-3 pr-1">
+                <!-- Kebijakan 1: Pajak Tinggi -->
+                <div class="bg-slate-900/80 border border-slate-700 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                    <div>
+                        <div class="text-sm font-bold text-white flex items-center gap-1.5">
+                            <i class="fa-solid fa-percent text-amber-400"></i> Reformasi Pajak Progresif
+                        </div>
+                        <p class="text-[11px] text-slate-300 mt-0.5">Menaikkan pendapatan bulanan +25%, namun menurunkan sedikit hubungan diplomatik dunia (-5).</p>
+                    </div>
+                    <button onclick="enactPolicy('tax')" id="btn-policy-tax" class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shrink-0 transition">
+                        Terapkan
+                    </button>
+                </div>
+
+                <!-- Kebijakan 2: Wajib Militer Nasional -->
+                <div class="bg-slate-900/80 border border-slate-700 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                    <div>
+                        <div class="text-sm font-bold text-white flex items-center gap-1.5">
+                            <i class="fa-solid fa-shield-halved text-sky-400"></i> Wajib Militer Nasional
+                        </div>
+                        <p class="text-[11px] text-slate-300 mt-0.5">Memperkuat militer langsung sebesar +150, namun membutuhkan biaya pemeliharaan kas.</p>
+                    </div>
+                    <button onclick="enactPolicy('conscription')" id="btn-policy-conscription" class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shrink-0 transition">
+                        Terapkan
+                    </button>
+                </div>
+
+                <!-- Kebijakan 3: Subsidi Industri & Perdagangan -->
+                <div class="bg-slate-900/80 border border-slate-700 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                    <div>
+                        <div class="text-sm font-bold text-white flex items-center gap-1.5">
+                            <i class="fa-solid fa-industry text-teal-400"></i> Subsidi Industri & Ekspor
+                        </div>
+                        <p class="text-[11px] text-slate-300 mt-0.5">Meningkatkan hubungan diplomatik global dengan negara mitra (+10) dan bonus kas.</p>
+                    </div>
+                    <button onclick="enactPolicy('subsidy')" id="btn-policy-subsidy" class="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shrink-0 transition">
+                        Terapkan
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL KEPUTUSAN SETELAH MENANG PERANG ==================== -->
+    <div id="victory-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+        <div class="glass-panel w-full max-w-lg rounded-2xl p-6 border-2 border-amber-500/60 shadow-2xl text-center">
+            <div class="w-16 h-16 rounded-full bg-amber-500/20 border border-amber-400 flex items-center justify-center mx-auto mb-3 text-amber-400 text-3xl">
+                <i class="fa-solid fa-trophy"></i>
+            </div>
+            <h2 class="text-2xl md:text-3xl font-bold font-tactical uppercase tracking-wide text-white">
+                KEMENANGAN MUTLAK!
+            </h2>
+            <p id="victory-desc" class="text-sm text-slate-300 mt-2">
+                Pasukan Anda berhasil menaklukkan pertahanan militer <span class="font-bold text-amber-400">Negara Target</span>! Pilih keputusan strategis Anda:
+            </p>
+
+            <!-- Ringkasan Rampasan -->
+            <div class="bg-slate-900/90 border border-slate-700 rounded-xl p-3.5 my-4 grid grid-cols-2 gap-3 text-left">
+                <div>
+                    <div class="text-[11px] text-slate-400">Potensi Wilayah & Pajak</div>
+                    <div id="victory-annex-gain" class="text-sm font-bold text-emerald-400">+$0 / bulan</div>
+                </div>
+                <div>
+                    <div class="text-[11px] text-slate-400">Potensi Jarahan Kas</div>
+                    <div id="victory-loot-gain" class="text-sm font-bold text-amber-400">$0 Tunai</div>
+                </div>
+            </div>
+
+            <!-- 3 Tombol Wajib: Aneksasi, Jarah, Mundur -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-4">
+                <!-- Tombol Aneksasi -->
+                <button onclick="resolveWarVictory('annex')" class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white p-3 rounded-xl flex flex-col items-center justify-center gap-1 transition shadow-lg">
+                    <i class="fa-solid fa-flag text-lg"></i>
+                    <span class="font-bold text-sm">ANEKSASI</span>
+                    <span class="text-[10px] text-emerald-100 text-center leading-tight">Caplok wilayah & pajak selamanya</span>
+                </button>
+
+                <!-- Tombol Jarah -->
+                <button onclick="resolveWarVictory('loot')" class="bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 p-3 rounded-xl flex flex-col items-center justify-center gap-1 transition shadow-lg">
+                    <i class="fa-solid fa-sack-dollar text-lg"></i>
+                    <span class="font-bold text-sm">JARAH</span>
+                    <span class="text-[10px] text-slate-900 text-center leading-tight">Ambil 80% kas uang mereka</span>
+                </button>
+
+                <!-- Tombol Mundur -->
+                <button onclick="resolveWarVictory('retreat')" class="bg-slate-700 hover:bg-slate-600 active:scale-95 text-white p-3 rounded-xl flex flex-col items-center justify-center gap-1 transition shadow-lg">
+                    <i class="fa-solid fa-person-walking-arrow-right text-lg"></i>
+                    <span class="font-bold text-sm">MUNDUR</span>
+                    <span class="text-[10px] text-slate-300 text-center leading-tight">Tarik pasukan & damai (+hubungan)</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL PERINGATAN SERANGAN & SURAT PBB ==================== -->
+    <div id="attack-warning-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+        <div class="glass-panel w-full max-w-lg rounded-2xl p-6 border-2 border-rose-500/70 shadow-2xl">
+            <div class="flex items-center gap-3 mb-4">
+                <div class="w-12 h-12 rounded-xl bg-rose-500/20 border border-rose-500/50 flex items-center justify-center text-rose-400 text-2xl shrink-0">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                </div>
+                <div>
+                    <h2 class="text-xl font-bold font-tactical uppercase tracking-wide text-white">
+                        PERINGATAN DEWAN KEAMANAN PBB
+                    </h2>
+                    <p class="text-xs text-rose-300">Target Invasi: <span id="warning-target-name" class="font-bold text-white">Negara Target</span></p>
+                </div>
+            </div>
+
+            <div class="bg-rose-950/40 border border-rose-500/40 rounded-xl p-4 text-sm text-rose-100 leading-relaxed mb-5">
+                <p class="font-semibold text-white mb-1">Peringatan Keras!</p>
+                <p>"Bahwa Anda akan diserang Tiongkok (China) sekali saja dan Anda tidak akan jadi anggota PBB jika melancarkan agresi militer tanpa mandat resmi."</p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <!-- Tombol 1: Lanjut Serang -->
+                <button onclick="confirmUnilateralAttack()" class="bg-rose-600 hover:bg-rose-500 active:scale-95 text-white p-3.5 rounded-xl flex flex-col items-center justify-center gap-1 transition shadow-lg">
+                    <div class="flex items-center gap-1.5 font-bold text-sm">
+                        <i class="fa-solid fa-ship"></i>
+                        <span>Lanjut Serang</span>
+                    </div>
+                    <span class="text-[11px] text-rose-100 text-center leading-tight">Keluar dari PBB & diserang China</span>
+                </button>
+
+                <!-- Tombol 2: Kirim Surat ke PBB -->
+                <button id="btn-send-un-letter" onclick="sendLetterToUN()" class="bg-sky-600 hover:bg-sky-500 active:scale-95 text-white p-3.5 rounded-xl flex flex-col items-center justify-center gap-1 transition shadow-lg">
+                    <div class="flex items-center gap-1.5 font-bold text-sm">
+                        <i class="fa-solid fa-envelope-open-text"></i>
+                        <span>Kirim Surat ke PBB</span>
+                    </div>
+                    <span class="text-[11px] text-sky-100 text-center leading-tight">Tunggu 1 bulan in-game untuk keputusan sah</span>
+                </button>
+            </div>
+
+            <button onclick="closeAttackWarningModal()" class="w-full mt-3 py-2 text-xs text-slate-400 hover:text-white transition">
+                Batalkan & Kembali
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL MARKAS BESAR PBB & VOTING ==================== -->
+    <div id="un-hq-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+        <div class="glass-panel w-full max-w-2xl rounded-2xl p-5 md:p-6 border-2 border-indigo-500/60 shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="flex items-center justify-between border-b border-slate-700/80 pb-3 mb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-indigo-500/20 border border-indigo-400/50 flex items-center justify-center text-indigo-300 text-xl">
+                        <i class="fa-solid fa-globe"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-xl font-bold font-tactical uppercase tracking-wide text-white">
+                            Markas Besar Perserikatan Bangsa-Bangsa (PBB)
+                        </h2>
+                        <p id="un-modal-subtitle" class="text-xs text-slate-400">Status Anda: Anggota PBB</p>
+                    </div>
+                </div>
+                <button onclick="closeUNModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="overflow-y-auto space-y-4 pr-1">
+                <!-- Daftar 5 Anggota Tetap & 10 Anggota Tidak Tetap DK PBB -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div class="bg-slate-900/80 border border-amber-500/40 rounded-xl p-3">
+                        <div class="text-xs font-bold text-amber-400 uppercase mb-2 flex items-center gap-1.5">
+                            <i class="fa-solid fa-crown"></i> 5 Anggota Tetap DK PBB (Hak Veto)
+                        </div>
+                        <div id="un-p5-list" class="flex flex-wrap gap-1.5 text-xs"></div>
+                    </div>
+                    <div class="bg-slate-900/80 border border-sky-500/40 rounded-xl p-3">
+                        <div class="text-xs font-bold text-sky-400 uppercase mb-2 flex items-center gap-1.5">
+                            <i class="fa-solid fa-rotate"></i> 10 Anggota Tidak Tetap DK PBB
+                        </div>
+                        <div id="un-nonperm-list" class="flex flex-wrap gap-1.5 text-[11px]"></div>
+                    </div>
+                </div>
+
+                <!-- Pilihan Topik Resolusi Sidang -->
+                <div class="bg-slate-900/80 border border-slate-700/80 rounded-xl p-3.5">
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">
+                        Pilih Agenda Resolusi Voting PBB:
+                    </label>
+                    <select id="un-resolution-select" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-400">
+                        <option value="aid">Resolusi Bantuan Ekonomi Global (+$300M Kas & +10 Hubungan Semua Negara)</option>
+                        <option value="peace">Resolusi Gencatan Senjata Dunia (Hentikan Semua Perang Aktif)</option>
+                        <option value="disarm">Resolusi Pembatasan Senjata (-15% Militer Semua Negara Adidaya)</option>
+                        <option value="sanction">Resolusi Sanksi Perdagangan Agresor (-$250M Negara yang Sedang Perang)</option>
+                    </select>
+                </div>
+
+                <!-- Bagian 1: Voting Anggota Biasa (Majelis Umum PBB) -->
+                <div class="bg-slate-900/80 border border-slate-700/80 rounded-xl p-3.5">
+                    <div class="flex items-center justify-between mb-2">
+                        <div>
+                            <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+                                <i class="fa-solid fa-users text-emerald-400"></i> Voting Anggota Biasa (Majelis Umum)
+                            </h3>
+                            <p class="text-[11px] text-slate-400">Diikuti seluruh anggota biasa PBB. Membutuhkan suara mayoritas (>50% Setuju).</p>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 mt-2">
+                        <button onclick="castUNVote('general', 'yes')" class="bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-emerald-200 py-2 rounded-lg text-xs font-bold transition">
+                            <i class="fa-solid fa-thumbs-up mr-1"></i> Setuju
+                        </button>
+                        <button onclick="castUNVote('general', 'no')" class="bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-rose-200 py-2 rounded-lg text-xs font-bold transition">
+                            <i class="fa-solid fa-thumbs-down mr-1"></i> Tolak
+                        </button>
+                        <button onclick="castUNVote('general', 'abstain')" class="bg-slate-700/50 hover:bg-slate-700 border border-slate-600 text-slate-200 py-2 rounded-lg text-xs font-bold transition">
+                            <i class="fa-solid fa-minus mr-1"></i> Abstain
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bagian 2: Voting 5 Anggota Tetap Dewan Keamanan PBB -->
+                <div class="bg-slate-900/80 border border-amber-500/40 rounded-xl p-3.5">
+                    <div class="flex items-center justify-between mb-2">
+                        <div>
+                            <h3 class="text-sm font-bold text-amber-300 flex items-center gap-1.5">
+                                <i class="fa-solid fa-gavel text-amber-400"></i> Voting 5 Anggota Tetap Dewan Keamanan
+                            </h3>
+                            <p id="un-p5-vote-desc" class="text-[11px] text-slate-400">
+                                Khusus 5 Anggota Tetap (USA, CHN, RUS, GBR, FRA). Jika salah satu menolak, resolusi terkena <b>VETO</b>!
+                            </p>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 mt-2">
+                        <button id="btn-p5-yes" onclick="castUNVote('p5', 'yes')" class="bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/50 text-emerald-200 py-2 rounded-lg text-xs font-bold transition">
+                            <i class="fa-solid fa-check mr-1"></i> Setuju (P5)
+                        </button>
+                        <button id="btn-p5-veto" onclick="castUNVote('p5', 'veto')" class="bg-rose-600/30 hover:bg-rose-600/50 border border-rose-500/60 text-rose-200 py-2 rounded-lg text-xs font-bold transition">
+                            <i class="fa-solid fa-ban mr-1"></i> VETO / Tolak
+                        </button>
+                        <button id="btn-p5-abstain" onclick="castUNVote('p5', 'abstain')" class="bg-slate-700/50 hover:bg-slate-700 border border-slate-600 text-slate-200 py-2 rounded-lg text-xs font-bold transition">
+                            <i class="fa-solid fa-minus mr-1"></i> Abstain (P5)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Hasil Voting Terbaru -->
+                <div id="un-vote-result-box" class="hidden bg-indigo-950/60 border border-indigo-400/50 rounded-xl p-3.5 text-xs text-indigo-100"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL TAWARAN VOTING PBB DARI NEGARA LAIN ==================== -->
+    <div id="ai-un-proposal-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+        <div class="glass-panel w-full max-w-md rounded-2xl p-6 border-2 border-indigo-400/70 shadow-2xl">
+            <div class="flex items-center gap-3 mb-3">
+                <div class="w-11 h-11 rounded-xl bg-indigo-500/20 border border-indigo-400 flex items-center justify-center text-indigo-300 text-xl shrink-0">
+                    <i class="fa-solid fa-envelope-open-text"></i>
+                </div>
+                <div>
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-300">Undangan Sidang Darurat PBB</span>
+                    <h3 id="ai-proposal-title" class="text-lg font-bold font-tactical text-white leading-tight">Usulan Resolusi PBB</h3>
+                </div>
+            </div>
+            <p id="ai-proposal-desc" class="text-xs text-slate-300 bg-slate-900/85 border border-slate-700 rounded-xl p-3.5 leading-relaxed mb-4">
+                Negara lain mengajukan voting resolusi baru di Markas Besar PBB.
+            </p>
+            <div id="ai-proposal-buttons" class="grid grid-cols-3 gap-2">
+                <!-- Diisi dinamis lewat JS -->
+            </div>
+            <button onclick="closeAIProposalModal()" class="w-full mt-3 py-1.5 text-[11px] text-slate-400 hover:text-white transition">
+                Abaikan Sidang Ini
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== NOTIFIKASI TOAST / PESAN SINGKAT ==================== -->
+    <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none"></div>
+
+    <!-- ==================== KONTROL ZOOM PETA ==================== -->
+    <div id="zoom-controls" class="hidden fixed bottom-24 right-4 z-20 flex flex-col gap-1.5">
+        <button onclick="zoomMap(1.4)" class="w-9 h-9 glass-panel hover:bg-slate-800 rounded-lg flex items-center justify-center text-white shadow">
+            <i class="fa-solid fa-plus text-xs"></i>
+        </button>
+        <button onclick="zoomMap(0.7)" class="w-9 h-9 glass-panel hover:bg-slate-800 rounded-lg flex items-center justify-center text-white shadow">
+            <i class="fa-solid fa-minus text-xs"></i>
+        </button>
+        <button onclick="resetMapZoom()" class="w-9 h-9 glass-panel hover:bg-slate-800 rounded-lg flex items-center justify-center text-white shadow" title="Reset Peta">
+            <i class="fa-solid fa-compress text-xs"></i>
+        </button>
+    </div>
+
+    <!-- ==================== KANVAS UTAMA PETA DUNIA ==================== -->
+    <div id="map-container"></div>
+
+    <!-- ==================== MODAL BUAT PROVINSI & UBAH IDENTITAS NEGARA ==================== -->
+    <div id="custom-province-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-4">
+        <div class="glass-panel w-full max-w-lg rounded-2xl p-6 border-2 border-teal-500/60 shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="flex items-center justify-between border-b border-slate-700/80 pb-3 mb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-xl bg-teal-500/20 border border-teal-400/50 flex items-center justify-center text-teal-300 text-xl">
+                        <i class="fa-solid fa-flag-usa"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-xl font-bold font-tactical uppercase tracking-wide text-white">
+                            Manajemen Negara & Provinsi
+                        </h2>
+                        <p class="text-xs text-slate-400">Sesuaikan identitas bangsa dan perluas teritorial</p>
+                    </div>
+                </div>
+                <button onclick="closeCustomProvinceModal()" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4 overflow-y-auto pr-1">
+                <!-- Ganti Nama & Bendera Negara -->
+                <div class="bg-slate-900/80 border border-slate-700 rounded-xl p-3.5 space-y-3">
+                    <div class="text-xs font-bold text-teal-400 uppercase">Ubah Identitas Negara</div>
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Nama Negara Baru:</label>
+                        <input type="text" id="edit-country-name-input" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-teal-400" placeholder="Masukkan nama negara...">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Simbol / Bendera (Emoji):</label>
+                        <input type="text" id="edit-country-flag-input" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-teal-400" placeholder="Contoh: 🦅, 🇮🇩, 🌟">
+                    </div>
+                    <button onclick="saveCountryIdentity()" class="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold py-2 rounded-lg text-xs transition">
+                        Simpan Identitas Negara
+                    </button>
+                </div>
+
+                <!-- Bikin Provinsi Baru -->
+                <div class="bg-slate-900/80 border border-slate-700 rounded-xl p-3.5 space-y-3">
+                    <div class="text-xs font-bold text-teal-400 uppercase">Buat Provinsi Baru di Peta</div>
+                    <p class="text-[11px] text-slate-400">Tambahkan provinsi baru ke wilayah kekuasaan Anda (Biaya: $500M).</p>
+                    <div>
+                        <label class="block text-xs text-slate-300 mb-1">Nama Provinsi:</label>
+                        <input type="text" id="new-prov-name" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-teal-400" placeholder="Contoh: Ibu Kota Nusantara Baru">
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-xs text-slate-300 mb-1">Koordinat X (Peta):</label>
+                            <input type="number" id="new-prov-x" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" value="500">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-300 mb-1">Luas Radius:</label>
+                            <input type="number" id="new-prov-radius" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" value="12">
+                        </div>
+                    </div>
+                    <button onclick="createNewCustomProvince()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 rounded-lg text-xs transition">
+                        Bangun Provinsi Baru
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * GLOBAL STATE & DATA DEFINITIONS
+         * ============================================================================
+         */
+        let currentLang = "id"; // "id" atau "en"
+        let countriesData = {};
+        let playerCountryId = null;
+        let selectedTargetId = null;
+        let playerCapitals = {};
+        let capitalConstructionQueue = {};
+        let customCreatedProvinces = [];
+        let activeNavalMissions = [];
+        let activePolicies = { tax: false, conscription: false, subsidy: false };
+        let currentMonth = 0;
+        let showLabels = true;
+        let isPlayerUNMember = true;
+        let unSuspensionMonthsLeft = 0;
+        let pendingVictoryTargetId = null;
+        let pendingChinaRetaliation = false; // Flag serangan balas dendam China 1 kali
+
+        const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+        
+        const UNSC_PERMANENT_MEMBERS = new Set(["USA", "CHN", "RUS", "GBR", "FRA"]);
+        let unscNonPermanentMembers = new Set();
+
+        const NUMERIC_TO_ALPHA3 = {
+            "004": "AFG", "008": "ALB", "012": "DZA", "020": "AND", "024": "AGO", "028": "ATG", "032": "ARG", "051": "ARM", "036": "AUS", "040": "AUT", "031": "AZE", "044": "BHS", "048": "BHR", "050": "BGD", "052": "BRB", "112": "BLR", "056": "BEL", "084": "BLZ", "204": "BEN", "064": "BTN", "068": "BOL", "070": "BIH", "072": "BWA", "076": "BRA", "096": "BRN", "100": "BGR", "854": "BFA", "108": "BDI", "132": "CPV", "116": "KHM", "120": "CMR", "124": "CAN", "140": "CAF", "148": "TCD", "152": "CHL", "156": "CHN", "170": "COL", "174": "COM", "178": "COG", "180": "COD", "188": "CRI", "384": "CIV", "191": "HRV", "192": "CUB", "196": "CYP", "203": "CZE", "208": "DNK", "262": "DJI", "212": "DMA", "214": "DOM", "218": "ECU", "818": "EGY", "222": "SLV", "226": "GNQ", "232": "ERI", "233": "EST", "748": "SWZ", "231": "ETH", "242": "FJI", "246": "FIN", "250": "FRA", "266": "GAB", "270": "GMB", "268": "GEO", "276": "DEU", "288": "GHA", "300": "GRC", "308": "GRD", "320": "GTM", "324": "GIN", "624": "GNB", "328": "GUY", "332": "HTI", "340": "HND", "348": "HUN", "352": "ISL", "356": "IND", "360": "IDN", "364": "IRN", "368": "IRQ", "372": "IRL", "376": "ISR", "380": "ITA", "388": "JAM", "392": "JPN", "400": "JOR", "398": "KAZ", "404": "KEN", "296": "KIR", "408": "PRK", "410": "KOR", "414": "KWT", "417": "KGZ", "418": "LAO", "428": "LVA", "422": "LBN", "426": "LSO", "430": "LBR", "434": "LBY", "438": "LIE", "440": "LTU", "442": "LUX", "450": "MDG", "454": "MWI", "458": "MYS", "462": "MDV", "466": "MLI", "470": "MLT", "584": "MHL", "478": "MRT", "480": "MUS", "484": "MEX", "583": "FSM", "498": "MDA", "492": "MCO", "496": "MNG", "499": "MNE", "504": "MAR", "508": "MOZ", "104": "MMR", "516": "NAM", "520": "NRU", "524": "NPL", "528": "NLD", "554": "NZL", "558": "NIC", "562": "NER", "566": "NGA", "807": "MKD", "578": "NOR", "512": "OMN", "586": "PAK", "585": "PLW", "591": "PAN", "598": "PNG", "600": "PRY", "604": "PER", "608": "PHL", "616": "POL", "620": "PRT", "634": "QAT", "642": "ROU", "643": "RUS", "646": "RWA", "659": "KNA", "662": "LCA", "670": "VCT", "882": "WSM", "674": "SMR", "678": "STP", "682": "SAU", "686": "SEN", "688": "SRB", "690": "SYC", "694": "SLE", "702": "SGP", "703": "SVK", "705": "SVN", "090": "SLB", "706": "SOM", "710": "ZAF", "728": "SSD", "724": "ESP", "144": "LKA", "729": "SDN", "740": "SUR", "752": "SWE", "756": "CHE", "760": "SYR", "762": "TJK", "834": "TZA", "764": "THA", "626": "TLS", "776": "TGO", "772": "TON", "780": "TTO", "788": "TUN", "792": "TUR", "795": "TKM", "798": "TUV", "800": "UGA", "804": "UKR", "784": "ARE", "826": "GBR", "840": "USA", "858": "URY", "860": "UZB", "548": "VUT", "862": "VEN", "704": "VNM", "887": "YEM", "894": "ZMB", "716": "ZWE", "158": "TWN", "383": "XKX", "275": "PSE", "732": "ESH"
+        };
+
+        let svg, g, mapLayer, labelLayer, shipLayer, projection, pathGenerator, zoomBehavior;
+        let countryCentroids = {};
+
+        function generateCountryColor(idx, alpha3) {
+            const palette = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6", "#6366f1", "#f97316", "#84cc16"];
+            let hash = 0;
+            for (let i = 0; i < alpha3.length; i++) {
+                hash = alpha3.charCodeAt(i) + ((hash << 5) - hash);
+            }
+            return palette[Math.abs(hash) % palette.length];
+        }
+
+        const TRANSLATIONS = {
+            id: {
+                startTitle: "Presiden Simulator 1",
+                startSubtitle: "Pilih dari 193+ negara berdaulat & wilayah otonom dunia. Setiap negara memiliki kekuatan ekonomi dan militer unik.",
+                searchPlaceholder: "Cari nama negara (contoh: Indonesia, United States, Taiwan, Kosovo)...",
+                dateLabel: "Tanggal Dunia",
+                policiesLabel: "Aturan Negara",
+                unLabel: "Sidang PBB",
+                recruitLabel: "Rekrut Militer",
+                manageLabel: "Kelola Negara",
+                nextTurnLabel: "Lanjut Bulan",
+                moneyLabel: "Kas Negara",
+                incomeLabel: "Pendapatan",
+                militaryLabel: "Militer",
+                attackBtn: "SERANG NEGARA INI",
+                victoryTitle: "KEMENANGAN MUTLAK!",
+                annexBtn: "ANEKSASI",
+                lootBtn: "JARAH",
+                retreatBtn: "MUNDUR"
+            },
+            en: {
+                startTitle: "Presiden Simulator 1",
+                startSubtitle: "Choose from 193+ sovereign states & unrecognized territories. Each nation has unique economic and military power.",
+                searchPlaceholder: "Search country name (e.g. Indonesia, United States, Taiwan, Kosovo)...",
+                dateLabel: "World Date",
+                policiesLabel: "National Policies",
+                unLabel: "UN Assembly",
+                recruitLabel: "Recruit Army",
+                manageLabel: "Manage Nation",
+                nextTurnLabel: "Next Month",
+                moneyLabel: "Treasury",
+                incomeLabel: "Income",
+                militaryLabel: "Military",
+                attackBtn: "ATTACK THIS NATION",
+                victoryTitle: "TOTAL VICTORY!",
+                annexBtn: "ANNEX",
+                lootBtn: "LOOT",
+                retreatBtn: "RETREAT"
+            }
+        };
+
+        const UN_193_COUNTRIES = [
+            { id: "AFG", name: "Afghanistan", tier: 4 },
+            { id: "ALB", name: "Albania", tier: 4 },
+            { id: "DZA", name: "Algeria", tier: 3 },
+            { id: "AND", name: "Andorra", tier: 5 },
+            { id: "AGO", name: "Angola", tier: 3 },
+            { id: "ATG", name: "Antigua and Barbuda", tier: 5 },
+            { id: "ARG", name: "Argentina", tier: 2 },
+            { id: "ARM", name: "Armenia", tier: 4 },
+            { id: "AUS", name: "Australia", tier: 2 },
+            { id: "AUT", name: "Austria", tier: 2 },
+            { id: "AZE", name: "Azerbaijan", tier: 3 },
+            { id: "BHS", name: "Bahamas", tier: 4 },
+            { id: "BHR", name: "Bahrain", tier: 3 },
+            { id: "BGD", name: "Bangladesh", tier: 3 },
+            { id: "BRB", name: "Barbados", tier: 5 },
+            { id: "BLR", name: "Belarus", tier: 3 },
+            { id: "BEL", name: "Belgium", tier: 2 },
+            { id: "BLZ", name: "Belize", tier: 5 },
+            { id: "BEN", name: "Benin", tier: 4 },
+            { id: "BTN", name: "Bhutan", tier: 5 },
+            { id: "BOL", name: "Bolivia", tier: 4 },
+            { id: "BIH", name: "Bosnia and Herzegovina", tier: 4 },
+            { id: "BWA", name: "Botswana", tier: 4 },
+            { id: "BRA", name: "Brazil", tier: 1 },
+            { id: "BRN", name: "Brunei", tier: 4 },
+            { id: "BGR", name: "Bulgaria", tier: 3 },
+            { id: "BFA", name: "Burkina Faso", tier: 4 },
+            { id: "BDI", name: "Burundi", tier: 5 },
+            { id: "CPV", name: "Cabo Verde", tier: 5 },
+            { id: "KHM", name: "Cambodia", tier: 4 },
+            { id: "CMR", name: "Cameroon", tier: 4 },
+            { id: "CAN", name: "Canada", tier: 1 },
+            { id: "CAF", name: "Central African Republic", tier: 5 },
+            { id: "TCD", name: "Chad", tier: 4 },
+            { id: "CHL", name: "Chile", tier: 3 },
+            { id: "CHN", name: "China", tier: 1 },
+            { id: "COL", name: "Colombia", tier: 3 },
+            { id: "COM", name: "Comoros", tier: 5 },
+            { id: "COG", name: "Congo", tier: 4 },
+            { id: "COD", name: "DR Congo", tier: 3 },
+            { id: "CRI", name: "Costa Rica", tier: 4 },
+            { id: "CIV", name: "Côte d'Ivoire", tier: 3 },
+            { id: "HRV", name: "Croatia", tier: 3 },
+            { id: "CUB", name: "Cuba", tier: 3 },
+            { id: "CYP", name: "Cyprus", tier: 4 },
+            { id: "CZE", name: "Czechia", tier: 3 },
+            { id: "DNK", name: "Denmark", tier: 2 },
+            { id: "DJI", name: "Djibouti", tier: 5 },
+            { id: "DMA", name: "Dominica", tier: 5 },
+            { id: "DOM", name: "Dominican Republic", tier: 3 },
+            { id: "ECU", name: "Ecuador", tier: 3 },
+            { id: "EGY", name: "Egypt", tier: 2 },
+            { id: "SLV", name: "El Salvador", tier: 4 },
+            { id: "GNQ", name: "Equatorial Guinea", tier: 4 },
+            { id: "ERI", name: "Eritrea", tier: 5 },
+            { id: "EST", name: "Estonia", tier: 4 },
+            { id: "SWZ", name: "Eswatini", tier: 5 },
+            { id: "ETH", name: "Ethiopia", tier: 3 },
+            { id: "FJI", name: "Fiji", tier: 5 },
+            { id: "FIN", name: "Finland", tier: 2 },
+            { id: "FRA", name: "France", tier: 1 },
+            { id: "GAB", name: "Gabon", tier: 4 },
+            { id: "GMB", name: "Gambia", tier: 5 },
+            { id: "GEO", name: "Georgia", tier: 4 },
+            { id: "DEU", name: "Germany", tier: 1 },
+            { id: "GHA", name: "Ghana", tier: 3 },
+            { id: "GRC", name: "Greece", tier: 3 },
+            { id: "GRD", name: "Grenada", tier: 5 },
+            { id: "GTM", name: "Guatemala", tier: 4 },
+            { id: "GIN", name: "Guinea", tier: 4 },
+            { id: "GNB", name: "Guinea-Bissau", tier: 5 },
+            { id: "GUY", name: "Guyana", tier: 4 },
+            { id: "HTI", name: "Haiti", tier: 5 },
+            { id: "HND", name: "Honduras", tier: 4 },
+            { id: "HUN", name: "Hungary", tier: 3 },
+            { id: "ISL", name: "Iceland", tier: 4 },
+            { id: "IND", name: "India", tier: 1 },
+            { id: "IDN", name: "Indonesia", tier: 2 },
+            { id: "IRN", name: "Iran", tier: 2 },
+            { id: "IRQ", name: "Iraq", tier: 3 },
+            { id: "IRL", name: "Ireland", tier: 2 },
+            { id: "ISR", name: "Israel", tier: 2 },
+            { id: "ITA", name: "Italy", tier: 1 },
+            { id: "JAM", name: "Jamaica", tier: 4 },
+            { id: "JPN", name: "Japan", tier: 1 },
+            { id: "JOR", name: "Jordan", tier: 4 },
+            { id: "KAZ", name: "Kazakhstan", tier: 3 },
+            { id: "KEN", name: "Kenya", tier: 3 },
+            { id: "KIR", name: "Kiribati", tier: 5 },
+            { id: "PRK", name: "North Korea", tier: 3 },
+            { id: "KOR", name: "South Korea", tier: 1 },
+            { id: "KWT", name: "Kuwait", tier: 3 },
+            { id: "KGZ", name: "Kyrgyzstan", tier: 4 },
+            { id: "LAO", name: "Laos", tier: 4 },
+            { id: "LVA", name: "Latvia", tier: 4 },
+            { id: "LBN", name: "Lebanon", tier: 4 },
+            { id: "LSO", name: "Lesotho", tier: 5 },
+            { id: "LBR", name: "Liberia", tier: 5 },
+            { id: "LBY", name: "Libya", tier: 3 },
+            { id: "LIE", name: "Liechtenstein", tier: 5 },
+            { id: "LTU", name: "Lithuania", tier: 4 },
+            { id: "LUX", name: "Luxembourg", tier: 3 },
+            { id: "MDG", name: "Madagascar", tier: 4 },
+            { id: "MWI", name: "Malawi", tier: 5 },
+            { id: "MYS", name: "Malaysia", tier: 2 },
+            { id: "MDV", name: "Maldives", tier: 5 },
+            { id: "MLI", name: "Mali", tier: 4 },
+            { id: "MLT", name: "Malta", tier: 4 },
+            { id: "MHL", name: "Marshall Islands", tier: 5 },
+            { id: "MRT", name: "Mauritania", tier: 4 },
+            { id: "MUS", name: "Mauritius", tier: 4 },
+            { id: "MEX", name: "Mexico", tier: 2 },
+            { id: "FSM", name: "Micronesia", tier: 5 },
+            { id: "MDA", name: "Moldova", tier: 4 },
+            { id: "MCO", name: "Monaco", tier: 5 },
+            { id: "MNG", name: "Mongolia", tier: 4 },
+            { id: "MNE", name: "Montenegro", tier: 4 },
+            { id: "MAR", name: "Morocco", tier: 3 },
+            { id: "MOZ", name: "Mozambique", tier: 4 },
+            { id: "MMR", name: "Myanmar", tier: 3 },
+            { id: "NAM", name: "Namibia", tier: 4 },
+            { id: "NRU", name: "Nauru", tier: 5 },
+            { id: "NPL", name: "Nepal", tier: 4 },
+            { id: "NLD", name: "Netherlands", tier: 2 },
+            { id: "NZL", name: "New Zealand", tier: 3 },
+            { id: "NIC", name: "Nicaragua", tier: 4 },
+            { id: "NER", name: "Niger", tier: 4 },
+            { id: "NGA", name: "Nigeria", tier: 2 },
+            { id: "MKD", name: "North Macedonia", tier: 4 },
+            { id: "NOR", name: "Norway", tier: 2 },
+            { id: "OMN", name: "Oman", tier: 3 },
+            { id: "PAK", name: "Pakistan", tier: 2 },
+            { id: "PLW", name: "Palau", tier: 5 },
+            { id: "PAN", name: "Panama", tier: 3 },
+            { id: "PNG", name: "Papua New Guinea", tier: 4 },
+            { id: "PRY", name: "Paraguay", tier: 4 },
+            { id: "PER", name: "Peru", tier: 3 },
+            { id: "PHL", name: "Philippines", tier: 2 },
+            { id: "POL", name: "Poland", tier: 2 },
+            { id: "PRT", name: "Portugal", tier: 3 },
+            { id: "QAT", name: "Qatar", tier: 2 },
+            { id: "ROU", name: "Romania", tier: 3 },
+            { id: "RUS", name: "Russia", tier: 1 },
+            { id: "RWA", name: "Rwanda", tier: 4 },
+            { id: "KNA", name: "Saint Kitts and Nevis", tier: 5 },
+            { id: "LCA", name: "Saint Lucia", tier: 5 },
+            { id: "VCT", name: "Saint Vincent and the Grenadines", tier: 5 },
+            { id: "WSM", name: "Samoa", tier: 5 },
+            { id: "SMR", name: "San Marino", tier: 5 },
+            { id: "STP", name: "Sao Tome and Principe", tier: 5 },
+            { id: "SAU", name: "Saudi Arabia", tier: 2 },
+            { id: "SEN", name: "Senegal", tier: 4 },
+            { id: "SRB", name: "Serbia", tier: 3 },
+            { id: "SYC", name: "Seychelles", tier: 5 },
+            { id: "SLE", name: "Sierra Leone", tier: 5 },
+            { id: "SGP", name: "Singapore", tier: 2 },
+            { id: "SVK", name: "Slovakia", tier: 3 },
+            { id: "SVN", name: "Slovenia", tier: 3 },
+            { id: "SLB", name: "Solomon Islands", tier: 5 },
+            { id: "SOM", name: "Somalia", tier: 5 },
+            { id: "ZAF", name: "South Africa", tier: 2 },
+            { id: "SSD", name: "South Sudan", tier: 5 },
+            { id: "ESP", name: "Spain", tier: 2 },
+            { id: "LKA", name: "Sri Lanka", tier: 4 },
+            { id: "SDN", name: "Sudan", tier: 4 },
+            { id: "SUR", name: "Suriname", tier: 4 },
+            { id: "SWE", name: "Sweden", tier: 2 },
+            { id: "CHE", name: "Switzerland", tier: 2 },
+            { id: "SYR", name: "Syria", tier: 4 },
+            { id: "TJK", name: "Tajikistan", tier: 4 },
+            { id: "TZA", name: "Tanzania", tier: 4 },
+            { id: "THA", name: "Thailand", tier: 2 },
+            { id: "TLS", name: "Timor-Leste", tier: 5 },
+            { id: "TGO", name: "Togo", tier: 5 },
+            { id: "TON", name: "Tonga", tier: 5 },
+            { id: "TTO", name: "Trinidad and Tobago", tier: 4 },
+            { id: "TUN", name: "Tunisia", tier: 4 },
+            { id: "TUR", name: "Turkey", tier: 2 },
+            { id: "TKM", name: "Turkmenistan", tier: 4 },
+            { id: "TUV", name: "Tuvalu", tier: 5 },
+            { id: "UGA", name: "Uganda", tier: 4 },
+            { id: "UKR", name: "Ukraine", tier: 3 },
+            { id: "ARE", name: "United Arab Emirates", tier: 2 },
+            { id: "GBR", name: "United Kingdom", tier: 1 },
+            { id: "USA", name: "United States", tier: 1 },
+            { id: "URY", name: "Uruguay", tier: 3 },
+            { id: "UZB", name: "Uzbekistan", tier: 3 },
+            { id: "VUT", name: "Vanuatu", tier: 5 },
+            { id: "VEN", name: "Venezuela", tier: 3 },
+            { id: "VNM", name: "Vietnam", tier: 2 },
+            { id: "YEM", name: "Yemen", tier: 4 },
+            { id: "ZMB", name: "Zambia", tier: 4 },
+            { id: "ZWE", name: "Zimbabwe", tier: 4 },
+            { id: "PHX", name: "Phoenix Jambang", tier: 2 },
+            { id: "TWN", name: "Taiwan", tier: 2 },
+            { id: "XKX", name: "Kosovo", tier: 4 },
+            { id: "PSE", name: "Palestine", tier: 4 },
+            { id: "ESH", name: "Sahara Barat", tier: 4 }
+        ];
+
+        function toggleLanguage() {
+            currentLang = (currentLang === "id") ? "en" : "id";
+            document.getElementById('lang-btn-text').textContent = currentLang.toUpperCase();
+            
+            const t = TRANSLATIONS[currentLang];
+            document.getElementById('btn-policies-label').textContent = t.policiesLabel;
+            document.getElementById('btn-un-label').textContent = t.unLabel;
+            document.getElementById('btn-recruit-label').textContent = t.recruitLabel;
+            document.getElementById('btn-manage-label').textContent = t.manageLabel;
+            document.getElementById('btn-next-turn-label').textContent = t.nextTurnLabel;
+            document.getElementById('txt-date-label').textContent = t.dateLabel;
+            
+            renderStartCountryList(document.getElementById('country-search-input').value);
+            showToast(currentLang === "id" ? "Bahasa diubah ke Indonesia" : "Language switched to English", "info");
+        }
+
+        function updateTopHUD() {
+            if (!playerCountryId) return;
+            const player = countriesData[playerCountryId];
+            document.getElementById('player-money').textContent = formatMoney(player.money);
+            document.getElementById('player-income').textContent = `+${formatMoney(calculatePlayerTotalIncome())}/bln`;
+            document.getElementById('player-military').textContent = player.military.toLocaleString('id-ID');
+            document.getElementById('game-date').textContent = `${MONTHS[currentMonth % 12]} ${2026 + Math.floor(currentMonth / 12)}`;
+        }
+
+        function calculatePlayerTotalIncome() {
+            const player = countriesData[playerCountryId];
+            let total = player.baseIncome;
+            Object.values(countriesData).forEach(c => {
+                if (c.owner === playerCountryId && c.id !== playerCountryId) {
+                    total += c.baseIncome;
+                }
+            });
+            return total;
+        }
+
+        function toggleMapLabels() {
+            showLabels = !showLabels;
+            document.getElementById('btn-toggle-labels').textContent = showLabels ? "Label Nama: ON" : "Label Nama: OFF";
+            labelLayer.selectAll("text").style("opacity", d => (d && showLabels) ? (d.area < 45 ? 0 : 0.92) : 0);
+        }
+
+        function formatMoney(amountInMillions) {
+            if (amountInMillions >= 1000000) {
+                return "$" + (amountInMillions / 1000000).toFixed(2) + "T";
+            } else if (amountInMillions >= 1000) {
+                return "$" + (amountInMillions / 1000).toFixed(2) + "B";
+            } else {
+                return "$" + Math.round(amountInMillions).toLocaleString('id-ID') + "M";
+            }
+        }
+
+        function initializeCountriesState() {
+            UN_193_COUNTRIES.forEach((c, idx) => {
+                const randFactor = 0.85 + Math.random() * 0.35;
+                let baseMoney, baseIncome, baseMil;
+
+                switch (c.tier) {
+                    case 1: baseMoney = 4500; baseIncome = 450; baseMil = 850; break;
+                    case 2: baseMoney = 1800; baseIncome = 180; baseMil = 450; break;
+                    case 3: baseMoney = 750; baseIncome = 75; baseMil = 220; break;
+                    case 4: baseMoney = 300; baseIncome = 30; baseMil = 100; break;
+                    default: baseMoney = 120; baseIncome = 12; baseMil = 40; break;
+                }
+
+                if (c.id === "USA") { baseMoney = 8500; baseIncome = 850; baseMil = 1400; }
+                if (c.id === "CHN") { baseMoney = 7800; baseIncome = 800; baseMil = 1300; }
+                if (c.id === "RUS") { baseMoney = 3200; baseIncome = 320; baseMil = 1150; }
+                if (c.id === "IDN") { baseMoney = 2100; baseIncome = 210; baseMil = 520; }
+                if (c.id === "PHX") { baseMoney = 3500; baseIncome = 350; baseMil = 800; }
+
+                countriesData[c.id] = {
+                    id: c.id, name: c.name, tier: c.tier,
+                    color: generateCountryColor(idx, c.id),
+                    money: Math.round(baseMoney * randFactor),
+                    baseIncome: Math.round(baseIncome * randFactor),
+                    military: Math.round(baseMil * randFactor),
+                    owner: c.id,
+                    capitalId: c.id,
+                    relation: 0,
+                    hasTrade: false,
+                    hasAlliance: false,
+                    atWar: false,
+                    unPetitionStatus: null
+                };
+                playerCapitals[c.id] = c.id;
+            });
+
+            randomizeUNSCMembers(true);
+        }
+
+        function randomizeUNSCMembers(isInitial = false) {
+            const eligible = UN_193_COUNTRIES.map(c => c.id).filter(id => !UNSC_PERMANENT_MEMBERS.has(id));
+            const shuffled = eligible.sort(() => Math.random() - 0.5);
+            unscNonPermanentMembers = new Set(shuffled.slice(0, 10));
+
+            if (!isInitial) {
+                const names = Array.from(unscNonPermanentMembers).map(id => countriesData[id]?.name || id).join(", ");
+                addNewsLog(`🇺🇳 <b>ROTASI DEWAN KEAMANAN PBB:</b> 10 anggota tidak tetap baru terpilih: <b>${names}</b>.`);
+            }
+        }
+
+        function isCountryInUNSC(countryId) {
+            return UNSC_PERMANENT_MEMBERS.has(countryId) || unscNonPermanentMembers.has(countryId);
+        }
+
+        async function initWorldMap() {
+            const container = document.getElementById('map-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+
+            svg = d3.select("#map-container").append("svg").attr("width", "100%").attr("height", "100%").attr("viewBox", `0 0 ${width} ${height}`);
+            g = svg.append("g");
+            mapLayer = g.append("g").attr("id", "map-layer");
+            labelLayer = g.append("g").attr("id", "label-layer");
+            shipLayer = g.append("g").attr("id", "ship-layer");
+
+            projection = d3.geoNaturalEarth1().scale(width / 5.5).translate([width / 2, height / 1.85]);
+            pathGenerator = d3.geoPath().projection(projection);
+
+            zoomBehavior = d3.zoom().scaleExtent([1, 14]).on("zoom", (event) => {
+                g.attr("transform", event.transform);
+                const k = event.transform.k;
+                labelLayer.selectAll("text").style("font-size", d => {
+                    if (!d) return "3px";
+                    return `${Math.max(1.5, Math.max(2.8, Math.min(8, Math.sqrt(d.area || 50) * 0.22)) / Math.pow(k, 0.55))}px`;
+                });
+            });
+
+            svg.call(zoomBehavior);
+
+            try {
+                const world = await d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json");
+                const countriesGeo = topojson.feature(world, world.objects.countries).features;
+                const labelDataList = [];
+
+                mapLayer.selectAll("path")
+                    .data(countriesGeo)
+                    .enter()
+                    .append("path")
+                    .attr("d", pathGenerator)
+                    .attr("class", "country")
+                    .attr("id", d => {
+                        const numId = String(d.id).padStart(3, '0');
+                        const alpha3 = NUMERIC_TO_ALPHA3[numId];
+                        return alpha3 ? `map-country-${alpha3}` : `map-unknown-${d.id}`;
+                    })
+                    .attr("fill", d => {
+                        const numId = String(d.id).padStart(3, '0');
+                        const alpha3 = NUMERIC_TO_ALPHA3[numId];
+                        return (alpha3 && countriesData[alpha3]) ? countriesData[alpha3].color : "#1e293b";
+                    })
+                    .each(function(d) {
+                        const numId = String(d.id).padStart(3, '0');
+                        const alpha3 = NUMERIC_TO_ALPHA3[numId];
+                        if (alpha3 && countriesData[alpha3]) {
+                            const centroid = pathGenerator.centroid(d);
+                            const area = pathGenerator.area(d);
+                            if (!isNaN(centroid[0]) && !isNaN(centroid[1])) {
+                                countryCentroids[alpha3] = centroid;
+                                labelDataList.push({ id: alpha3, name: countriesData[alpha3].name, x: centroid[0], y: centroid[1], area: area });
+                            }
+                        }
+                    })
+                    .on("click", (event, d) => {
+                        event.stopPropagation();
+                        const numId = String(d.id).padStart(3, '0');
+                        const alpha3 = NUMERIC_TO_ALPHA3[numId];
+                        if (alpha3 && countriesData[alpha3]) handleCountryClick(alpha3);
+                    });
+
+                if (!countryCentroids["SGP"]) {
+                    const sgpCoords = projection([103.8198, 1.3521]);
+                    if (sgpCoords) {
+                        countryCentroids["SGP"] = sgpCoords;
+                        mapLayer.append("circle").attr("id", "map-country-SGP").attr("class", "country").attr("cx", sgpCoords[0]).attr("cy", sgpCoords[1]).attr("r", 2.2).attr("fill", countriesData["SGP"].color).on("click", (e) => { e.stopPropagation(); handleCountryClick("SGP"); });
+                        labelDataList.push({ id: "SGP", name: "Singapore", x: sgpCoords[0], y: sgpCoords[1] - 3.5, area: 50 });
+                    }
+                }
+
+                if (!countryCentroids["PHX"]) {
+                    const phxCoords = projection([-55.0, 25.0]);
+                    if (phxCoords) {
+                        countryCentroids["PHX"] = phxCoords;
+                        mapLayer.append("circle").attr("id", "map-country-PHX").attr("class", "country").attr("cx", phxCoords[0]).attr("cy", phxCoords[1]).attr("r", 3.5).attr("fill", countriesData["PHX"].color).on("click", (e) => { e.stopPropagation(); handleCountryClick("PHX"); });
+                        labelDataList.push({ id: "PHX", name: "Phoenix Jambang", x: phxCoords[0], y: phxCoords[1] - 4.5, area: 75 });
+                    }
+                }
+
+                labelLayer.selectAll("text")
+                    .data(labelDataList)
+                    .enter()
+                    .append("text")
+                    .attr("class", "country-label")
+                    .attr("id", d => `label-country-${d.id}`)
+                    .attr("x", d => d.x)
+                    .attr("y", d => d.y)
+                    .style("font-size", d => `${Math.max(2.8, Math.min(8, Math.sqrt(d.area) * 0.22))}px`)
+                    .style("opacity", d => d.area < 45 ? 0 : 0.92)
+                    .text(d => d.name);
+
+                renderStartCountryList("");
+            } catch (err) {
+                console.error("Gagal memuat peta:", err);
+            }
+        }
+
+        function renderStartCountryList(filterText) {
+            const listEl = document.getElementById('country-selection-list');
+            const query = filterText.toLowerCase().trim();
+            const filtered = UN_193_COUNTRIES.filter(c => c.name.toLowerCase().includes(query) || c.id.toLowerCase().includes(query));
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `<div class="col-span-full text-center py-6 text-slate-400 text-sm">Negara tidak ditemukan.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = filtered.map(c => {
+                const data = countriesData[c.id];
+                return `
+                    <button onclick="startGameAs('${c.id}')" class="flex items-center justify-between bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 hover:border-amber-400 rounded-xl p-3 text-left transition group">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-3.5 h-8 rounded-full shrink-0 border border-white/20" style="background-color: ${data.color};"></span>
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="font-bold text-xs text-amber-400">${c.id}</span>
+                                    <span class="font-semibold text-sm text-white group-hover:text-amber-300 transition">${c.name}</span>
+                                </div>
+                                <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-2.5">
+                                    <span><i class="fa-solid fa-coins text-amber-400/80 mr-1"></i>${formatMoney(data.money)}</span>
+                                    <span><i class="fa-solid fa-shield-halved text-sky-400/80 mr-1"></i>${data.military}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        document.getElementById('country-search-input').addEventListener('input', (e) => renderStartCountryList(e.target.value));
+
+        function startGameAs(countryId) {
+            playerCountryId = countryId;
+            playerCapitals[playerCountryId] = countryId;
+            const player = countriesData[playerCountryId];
+
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('top-hud').classList.remove('hidden');
+            document.getElementById('bottom-left-hud').classList.remove('hidden');
+            document.getElementById('news-log-container').classList.remove('hidden');
+            document.getElementById('zoom-controls').classList.remove('hidden');
+
+            document.getElementById('player-code-badge').textContent = player.id;
+            document.getElementById('legend-player-color').style.backgroundColor = player.color;
+            document.getElementById('edit-country-name-input').value = player.name;
+
+            addNewsLog(`Anda resmi memimpin <b>${player.name}</b>.`);
+            updateAllMapColors();
+            updateTopHUD();
+            showToast(`Selamat datang, Pemimpin ${player.name}!`, "success");
+        }
+
+        function backToCountrySelection() {
+            document.getElementById('start-screen').classList.remove('hidden');
+            document.getElementById('top-hud').classList.add('hidden');
+            document.getElementById('bottom-left-hud').classList.add('hidden');
+            document.getElementById('news-log-container').classList.add('hidden');
+            document.getElementById('zoom-controls').classList.add('hidden');
+            closeCountryGUI();
+        }
+
+        function openPoliciesModal() {
+            document.getElementById('policies-modal').classList.remove('hidden');
+            document.getElementById('btn-policy-tax').textContent = activePolicies.tax ? "Aktif" : "Terapkan";
+            document.getElementById('btn-policy-conscription').textContent = activePolicies.conscription ? "Aktif" : "Terapkan";
+            document.getElementById('btn-policy-subsidy').textContent = activePolicies.subsidy ? "Aktif" : "Terapkan";
+        }
+
+        function closePoliciesModal() { document.getElementById('policies-modal').classList.add('hidden'); }
+
+        function enactPolicy(policyKey) {
+            const player = countriesData[playerCountryId];
+            if (activePolicies[policyKey]) return;
+
+            if (policyKey === 'tax') {
+                activePolicies.tax = true;
+                player.baseIncome = Math.round(player.baseIncome * 1.25);
+                showToast("Pajak Progresif diterapkan (+25% Pendapatan)!","success");
+            } else if (policyKey === 'conscription') {
+                activePolicies.conscription = true;
+                player.military += 150;
+                showToast("Wajib Militer disahkan (+150 Militer)!","success");
+            } else if (policyKey === 'subsidy') {
+                activePolicies.subsidy = true;
+                player.money += 400;
+                Object.values(countriesData).forEach(c => { if (c.owner !== playerCountryId) c.relation = Math.min(100, c.relation + 10); });
+                showToast("Subsidi Industri diterapkan!","success");
+            }
+            closePoliciesModal();
+            updateTopHUD();
+        }
+
+        /**
+         * ============================================================================
+         * FITUR PINDAH IBU KOTA (BIAYA $100M, WAKTU 2 TAHUN)
+         * ============================================================================
+         */
+        function openMoveCapitalModal() {
+            const modal = document.getElementById('move-capital-modal');
+            const listEl = document.getElementById('capital-candidates-list');
+            const noticeEl = document.getElementById('capital-status-notice');
+
+            modal.classList.remove('hidden');
+
+            if (capitalConstructionQueue[playerCountryId]) {
+                const remaining = capitalConstructionQueue[playerCountryId].monthsLeft;
+                const targetName = countriesData[capitalConstructionQueue[playerCountryId].targetId]?.name || "";
+                noticeEl.innerHTML = `
+                    <div class="bg-amber-950/50 border border-amber-500/50 rounded-xl p-3 text-xs text-amber-200">
+                        <i class="fa-solid fa-hourglass-half mr-1.5 text-amber-400"></i>
+                        Pembangunan ibu kota baru ke <b>${targetName}</b> sedang berlangsung. Sisa waktu: <b>${remaining} bulan</b> lagi.
+                    </div>
+                `;
+            } else {
+                noticeEl.innerHTML = `
+                    <div class="bg-slate-900/80 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-300">
+                        Pilih wilayah di bawah ini. Membutuhkan modal biaya <b class="text-amber-400">$100M</b> dan waktu pembangunan selama <b>24 bulan</b>.
+                    </div>
+                `;
+            }
+
+            const ownedRegions = Object.values(countriesData).filter(c => c.owner === playerCountryId);
+            listEl.innerHTML = ownedRegions.map(reg => {
+                const isCurrent = (reg.id === playerCapitals[playerCountryId]);
+                return `
+                    <div class="flex items-center justify-between bg-slate-900/90 border border-slate-700/80 rounded-xl p-3">
+                        <div>
+                            <div class="font-bold text-sm text-white">${reg.name}</div>
+                            <div class="text-[11px] text-slate-400">${isCurrent ? '🏛️ Ibu Kota Saat Ini' : 'Wilayah Kedaulatan'}</div>
+                        </div>
+                        ${isCurrent ? '' : `
+                            <button onclick="confirmMoveCapital('${reg.id}')" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition">
+                                Pilih Lokasi Ini
+                            </button>
+                        `}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function closeMoveCapitalModal() {
+            document.getElementById('move-capital-modal').classList.add('hidden');
+        }
+
+        function confirmMoveCapital(targetProvId) {
+            const player = countriesData[playerCountryId];
+            if (player.money < 100) {
+                showToast("Kas negara tidak cukup ($100M diperlukan).", "error");
+                return;
+            }
+
+            player.money -= 100;
+            capitalConstructionQueue[playerCountryId] = { targetId: targetProvId, monthsLeft: 24 };
+            closeMoveCapitalModal();
+            updateTopHUD();
+            addNewsLog(`🏛️ <b>PROYEK IBU KOTA BARU:</b> Negara ${player.name} memulai pembangunan ibu kota baru di ${countriesData[targetProvId]?.name} (memakan waktu 2 tahun).`);
+            showToast("Proyek pemindahan ibu kota dimulai!", "success");
+        }
+
+        function openCustomProvinceModal() {
+            const player = countriesData[playerCountryId];
+            document.getElementById('edit-country-name-input').value = player.name;
+            document.getElementById('custom-province-modal').classList.remove('hidden');
+        }
+
+        function closeCustomProvinceModal() {
+            document.getElementById('custom-province-modal').classList.add('hidden');
+        }
+
+        function saveCountryIdentity() {
+            const newName = document.getElementById('edit-country-name-input').value.trim();
+            const newFlag = document.getElementById('edit-country-flag-input').value.trim();
+            if (!newName) return;
+
+            const player = countriesData[playerCountryId];
+            player.name = newName;
+            if (newFlag) player.flag = newFlag;
+
+            document.getElementById('player-country-name').textContent = (player.flag ? player.flag + " " : "") + player.name;
+            updateAllMapColors();
+            closeCustomProvinceModal();
+            showToast("Identitas negara berhasil diperbarui!", "success");
+        }
+
+        function createNewCustomProvince() {
+            const name = document.getElementById('new-prov-name').value.trim();
+            const x = parseFloat(document.getElementById('new-prov-x').value);
+            const radius = parseFloat(document.getElementById('new-prov-radius').value);
+            const player = countriesData[playerCountryId];
+
+            if (!name) {
+                showToast("Masukkan nama provinsi dengan benar.", "error");
+                return;
+            }
+
+            if (player.money < 500) {
+                showToast("Kas negara tidak cukup ($500M diperlukan).", "error");
+                return;
+            }
+
+            player.money -= 500;
+            player.baseIncome += 25;
+
+            const provId = "PROV_" + Date.now();
+            countriesData[provId] = {
+                id: provId,
+                name: name,
+                tier: 3,
+                color: player.color,
+                money: 100,
+                baseIncome: 25,
+                military: 50,
+                owner: playerCountryId,
+                capitalId: provId,
+                relation: 0,
+                hasTrade: false,
+                hasAlliance: false,
+                atWar: false
+            };
+
+            countryCentroids[provId] = [x, 300];
+            customCreatedProvinces.push({ id: provId, name: name, x: x, y: 300, radius: radius, color: player.color });
+
+            mapLayer.append("circle")
+                .attr("id", `map-country-${provId}`)
+                .attr("class", "country")
+                .attr("cx", x)
+                .attr("cy", 300)
+                .attr("r", radius)
+                .attr("fill", player.color)
+                .on("click", (e) => { e.stopPropagation(); handleCountryClick(provId); });
+
+            labelLayer.append("text")
+                .attr("class", "country-label")
+                .attr("id", `label-country-${provId}`)
+                .attr("x", x)
+                .attr("y", 290)
+                .style("font-size", "4px")
+                .style("opacity", 0.92)
+                .text(name);
+
+            closeCustomProvinceModal();
+            updateTopHUD();
+            addNewsLog(`🗺️ <b>PROVINSI BARU:</b> Negara ${player.name} meresmikan pembentukan provinsi baru: <b>${name}</b>.`);
+            showToast(`Provinsi ${name} berhasil dibangun!`, "success");
+        }
+
+        function updateAllMapColors() {
+            Object.values(countriesData).forEach(c => {
+                const pathEl = document.getElementById(`map-country-${c.id}`);
+                const labelEl = document.getElementById(`label-country-${c.id}`);
+                if (!pathEl) return;
+
+                const sovereign = countriesData[c.owner];
+                pathEl.setAttribute("fill", sovereign ? sovereign.color : c.color);
+
+                if (labelEl) {
+                    const activeCapitalId = playerCapitals[c.owner] || c.owner;
+                    const isCapital = (c.id === activeCapitalId);
+                    const capitalMarker = isCapital ? " 🏛️" : "";
+                    const flagPrefix = sovereign?.flag ? sovereign.flag + " " : "";
+                    labelEl.textContent = (c.owner !== c.id) ? `${flagPrefix}${c.name} (${sovereign.id})${capitalMarker}` : `${flagPrefix}${c.name}${capitalMarker}`;
+                }
+            });
+        }
+
+        function handleCountryClick(clickedId) {
+            if (!playerCountryId) return;
+
+            d3.selectAll(".country").classed("selected-target", false);
+            d3.select(`#map-country-${clickedId}`).classed("selected-target", true);
+
+            const clickedCountry = countriesData[clickedId];
+            const sovereignId = clickedCountry.owner;
+            selectedTargetId = clickedId;
+            const target = countriesData[sovereignId];
+
+            const panel = document.getElementById('country-gui-panel');
+            panel.classList.remove('hidden');
+
+            const flagBadge = document.getElementById('target-flag-badge');
+            flagBadge.textContent = target.id;
+            flagBadge.style.backgroundColor = target.color;
+            document.getElementById('target-name').textContent = clickedCountry.name;
+
+            const activeCapitalId = playerCapitals[sovereignId] || sovereignId;
+            const capitalObj = countriesData[activeCapitalId];
+            document.getElementById('target-capital-display').textContent = capitalObj ? capitalObj.name : sovereignId;
+
+            document.getElementById('target-money').textContent = formatMoney(target.money);
+            document.getElementById('target-income').textContent = `+${formatMoney(target.baseIncome)}/bln`;
+            document.getElementById('target-military').textContent = target.military.toLocaleString('id-ID');
+
+            if (sovereignId === playerCountryId) {
+                document.getElementById('target-status-badge').textContent = clickedId === activeCapitalId ? "Ibu Kota Negara Anda" : "Provinsi Kedaulatan Anda";
+                document.getElementById('target-status-badge').className = "text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-medium";
+                document.getElementById('target-actions-container').classList.add('hidden');
+                document.getElementById('own-country-message').classList.remove('hidden');
+                document.getElementById('current-capital-name').textContent = capitalObj ? capitalObj.name : countriesData[playerCountryId].name;
+                return;
+            }
+
+            document.getElementById('target-actions-container').classList.remove('hidden');
+            document.getElementById('own-country-message').classList.add('hidden');
+
+            const statusBadge = document.getElementById('target-status-badge');
+            statusBadge.textContent = target.relation >= 25 ? "Bersahabat" : target.relation <= -25 ? "Bermusuhan" : "Netral";
+            statusBadge.className = "text-[11px] px-2 py-0.5 rounded-full bg-slate-700 text-slate-200 font-medium";
+
+            const relPercent = Math.max(0, Math.min(100, (target.relation + 100) / 2));
+            document.getElementById('target-relation-val').textContent = `${target.relation > 0 ? '+' : ''}${target.relation} / 100`;
+            document.getElementById('target-relation-bar').style.width = `${relPercent}%`;
+        }
+
+        function closeCountryGUI() {
+            document.getElementById('country-gui-panel').classList.add('hidden');
+            d3.selectAll(".country").classed("selected-target", false);
+            selectedTargetId = null;
+        }
+
+        function proposeTrade() {
+            if (!selectedTargetId) return;
+            const target = countriesData[selectedTargetId];
+            if (target.hasTrade) return;
+            target.hasTrade = true;
+            target.relation = Math.min(100, target.relation + 15);
+            launchShipAnimation(playerCountryId, target.id, 'trade');
+            showToast(`Perjanjian dagang dengan ${target.name} berhasil!`, "success");
+            updateTopHUD();
+            handleCountryClick(selectedTargetId);
+        }
+
+        function buyCommodityGoods() {
+            if (!selectedTargetId) return;
+            const player = countriesData[playerCountryId];
+            const target = countriesData[selectedTargetId];
+            const cost = 50;
+            player.money -= cost;
+            player.military += 15;
+            showToast(`Berhasil membeli barang dari ${target.name}.`, "success");
+            updateTopHUD();
+        }
+
+        function sellCommodityGoods() {
+            if (!selectedTargetId) return;
+            const player = countriesData[playerCountryId];
+            const target = countriesData[selectedTargetId];
+            const revenue = 60;
+            player.money += revenue;
+            showToast(`Berhasil menjual barang ke ${target.name}.`, "success");
+            updateTopHUD();
+        }
+
+        function proposeAlliance() {
+            if (!selectedTargetId) return;
+            const target = countriesData[selectedTargetId];
+            if (target.relation < 30) { showToast("Hubungan kurang dari 30.", "error"); return; }
+            target.hasAlliance = true;
+            launchShipAnimation(playerCountryId, target.id, 'alliance');
+            showToast(`Aliansi militer disepakati!`, "success");
+            handleCountryClick(selectedTargetId);
+        }
+
+        function sendTroopsToAlly() {
+            if (!selectedTargetId) return;
+            const player = countriesData[playerCountryId];
+            const target = countriesData[selectedTargetId];
+            player.military -= 50;
+            activeNavalMissions.push({ type: 'ally_reinforcement', fromId: playerCountryId, toId: target.id, amount: 50, arrivalMonth: currentMonth + 1 });
+            spawnTransitShipMarker(playerCountryId, target.id, "#38bdf8");
+            showToast("Bantuan tentara diberangkatkan.", "info");
+            updateTopHUD();
+        }
+
+        function requestTroopsFromAlly() {
+            if (!selectedTargetId) return;
+            const target = countriesData[selectedTargetId];
+            target.military -= 45;
+            activeNavalMissions.push({ type: 'ally_reinforcement', fromId: target.id, toId: playerCountryId, amount: 45, arrivalMonth: currentMonth + 1 });
+            spawnTransitShipMarker(target.id, playerCountryId, "#38bdf8");
+            showToast("Sekutu mengirim kapal bantuan tentara.", "success");
+            updateTopHUD();
+        }
+
+        function sendMoney(ratio) {
+            if (!selectedTargetId) return;
+            const player = countriesData[playerCountryId];
+            const target = countriesData[selectedTargetId];
+            const amount = 100;
+            player.money -= amount;
+            target.relation = Math.min(100, target.relation + 15);
+            showToast("Bantuan dana dikirim.", "success");
+            updateTopHUD();
+        }
+
+        function recruitMilitary() {
+            const player = countriesData[playerCountryId];
+            player.money -= 30;
+            player.military += 60;
+            updateTopHUD();
+            showToast("Militer bertambah +60!", "success");
+        }
+
+        function openAttackWarningModal() {
+            if (!selectedTargetId) return;
+            const target = countriesData[selectedTargetId];
+            document.getElementById('warning-target-name').textContent = target.name;
+            document.getElementById('attack-warning-modal').classList.remove('hidden');
+        }
+
+        function closeAttackWarningModal() { document.getElementById('attack-warning-modal').classList.add('hidden'); }
+
+        function confirmUnilateralAttack() {
+            if (!selectedTargetId) return;
+            const targetId = selectedTargetId;
+            closeAttackWarningModal();
+            isPlayerUNMember = false;
+            unSuspensionMonthsLeft = 1;
+            pendingChinaRetaliation = true; // Tandai China akan menyerang sekali
+            showToast("Anda dikeluarkan dari PBB & Tiongkok menyatakan perang!", "error");
+            addNewsLog(`🇨🇳 <b>SANKSI CHINA:</b> Karena menyerang tanpa izin PBB, Tiongkok melancarkan invasi pembalasan militer ke negara Anda!`);
+            launchShipAnimation(playerCountryId, targetId, 'attack', () => executeBattleOutcome(targetId));
+        }
+
+        function sendLetterToUN() {
+            if (!selectedTargetId) return;
+            const target = countriesData[selectedTargetId];
+            target.unPetitionStatus = 'pending';
+            closeAttackWarningModal();
+            showToast("Surat dikirim ke PBB.", "info");
+        }
+
+        function spawnTransitShipMarker(fromId, toId, color = "#38bdf8") {
+            const start = countryCentroids[fromId];
+            const end = countryCentroids[toId];
+            if (!start || !end) return;
+            const transit = shipLayer.append("g").attr("transform", `translate(${start[0]}, ${start[1]})`);
+            transit.append("polygon").attr("points", "-4,-2 3,-2 5,0 3,2 -4,2").attr("fill", color);
+            transit.transition().duration(900).attr("transform", `translate(${(start[0]+end[0])/2}, ${(start[1]+end[1])/2})`).remove();
+        }
+
+        function launchShipAnimation(fromId, toId, type = 'attack', cb = null) {
+            const start = countryCentroids[fromId];
+            const end = countryCentroids[toId];
+            if (!start || !end) { if (cb) cb(); return; }
+
+            const ship = shipLayer.append("g").attr("transform", `translate(${start[0]}, ${start[1]})`);
+            ship.append("polygon").attr("points", "-5,-2.5 3,-2.5 6,0 3,2.5 -5,2.5").attr("fill", "#f8fafc");
+            ship.transition().duration(1200).attr("transform", `translate(${end[0]}, ${end[1]})`).on("end", () => {
+                ship.remove();
+                if (cb) cb();
+            });
+        }
+
+        function executeBattleOutcome(targetId) {
+            const player = countriesData[playerCountryId];
+            const target = countriesData[targetId];
+
+            const playerPower = player.military * 1.3 + player.money * 0.05;
+            const targetPower = target.military * 1.0 + target.money * 0.04;
+
+            if (playerPower >= targetPower * 0.8) {
+                openVictoryModal(targetId);
+            } else {
+                player.military = Math.max(10, player.military - Math.round(target.military * 0.4));
+                updateTopHUD();
+                addNewsLog(`⚔️ <b>KEKALAHAN MILITER:</b> Pasukan ${player.name} gagal menaklukkan ${target.name} dan terpaksa mundur.`);
+                showToast(`Serangan gagal! Kekuatan militer Anda terpukul mundur.`, "error");
+            }
+        }
+
+        function openVictoryModal(targetId) {
+            pendingVictoryTargetId = targetId;
+            document.getElementById('victory-modal').classList.remove('hidden');
+        }
+
+        function resolveWarVictory(choice) {
+            if (!pendingVictoryTargetId) return;
+            const player = countriesData[playerCountryId];
+            const target = countriesData[pendingVictoryTargetId];
+
+            if (choice === 'annex') {
+                Object.values(countriesData).forEach(c => { if (c.owner === target.id) c.owner = playerCountryId; });
+                showToast(`${target.name} dianeksasi!`, "success");
+            } else if (choice === 'loot') {
+                player.money += 200;
+                showToast("Berhasil menjarah kas.", "success");
+            } else {
+                showToast("Pasukan ditarik mundur.", "info");
+            }
+
+            document.getElementById('victory-modal').classList.add('hidden');
+            pendingVictoryTargetId = null;
+            updateTopHUD();
+            updateAllMapColors();
+            closeCountryGUI();
+        }
+
+        function nextTurn() {
+            currentMonth++;
+            const player = countriesData[playerCountryId];
+            const income = calculatePlayerTotalIncome();
+            player.money += income;
+
+            if (capitalConstructionQueue[playerCountryId]) {
+                capitalConstructionQueue[playerCountryId].monthsLeft--;
+                if (capitalConstructionQueue[playerCountryId].monthsLeft <= 0) {
+                    const newCapId = capitalConstructionQueue[playerCountryId].targetId;
+                    playerCapitals[playerCountryId] = newCapId;
+                    const newCapObj = countriesData[newCapId];
+                    delete capitalConstructionQueue[playerCountryId];
+                    addNewsLog(`🏛️ <b>IBU KOTA BARU RESMI:</b> Pembangunan pusat ibu kota ${player.name} di <b>${newCapObj.name}</b> telah selesai sepenuhnya!`);
+                    showToast(`Ibu kota baru di ${newCapObj.name} resmi beroperasi!`, "success");
+                }
+            }
+
+            if (!isPlayerUNMember) {
+                unSuspensionMonthsLeft--;
+                if (unSuspensionMonthsLeft <= 0) isPlayerUNMember = true;
+            }
+
+            // Cek apakah ada serangan balasan dari China sekali saja
+            if (pendingChinaRetaliation) {
+                pendingChinaRetaliation = false;
+                const china = countriesData["CHN"];
+                const damageMil = Math.round(china.military * 0.25);
+                player.military = Math.max(10, player.military - damageMil);
+                spawnTransitShipMarker("CHN", playerCountryId, "#ef4444");
+                addNewsLog(`🇨🇳 <b>SERANGAN BALASAN CHINA:</b> Armada Tiongkok menyerang pangkalan militer ${player.name} sebagai sanksi sepihak (-${damageMil} Militer).`);
+                showToast(`Peringatan: Tiongkok menyerang pangkalan militer Anda!`, "error");
+            }
+
+            updateTopHUD();
+            updateAllMapColors();
+            if (selectedTargetId) handleCountryClick(selectedTargetId);
+            showToast(`Bulan baru (${MONTHS[currentMonth % 12]}): +${formatMoney(income)}.`, "info");
+        }
+
+        function openUNModal() { document.getElementById('un-hq-modal').classList.remove('hidden'); }
+        function closeUNModal() { document.getElementById('un-hq-modal').classList.add('hidden'); }
+        function castUNVote(c, v) { showToast("Voting PBB dicatat.", "info"); }
+
+        document.getElementById('ingame-search').addEventListener('input', (e) => {
+            const q = e.target.value.toLowerCase();
+            const resBox = document.getElementById('ingame-search-results');
+            if (!q) { resBox.classList.add('hidden'); return; }
+            const matches = UN_193_COUNTRIES.filter(c => c.name.toLowerCase().includes(q)).slice(0, 5);
+            resBox.innerHTML = matches.map(c => `<button onclick="handleCountryClick('${c.id}'); document.getElementById('ingame-search-results').classList.add('hidden');" class="w-full text-left py-1 px-2 hover:bg-slate-800 text-white">${c.name}</button>`).join('');
+            resBox.classList.remove('hidden');
+        });
+
+        function zoomMap(f) { svg.transition().duration(300).call(zoomBehavior.scaleBy, f); }
+        function resetMapZoom() { svg.transition().duration(500).call(zoomBehavior.transform, d3.zoomIdentity); }
+
+        function addNewsLog(txt) {
+            const feed = document.getElementById('news-feed');
+            const item = document.createElement('div');
+            item.className = "border-l-2 border-amber-400 pl-2 py-0.5 text-slate-200";
+            item.innerHTML = txt;
+            feed.prepend(item);
+        }
+
+        function showToast(msg, type = "info") {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `px-4 py-2 rounded-xl border text-xs font-medium shadow-xl bg-slate-900/95 border-amber-500/70 text-slate-100`;
+            toast.textContent = msg;
+            container.appendChild(toast);
+            setTimeout(() => toast.remove(), 3000);
+        }
+
+        window.onload = function() {
+            initializeCountriesState();
+            renderStartCountryList("");
+            initWorldMap();
+        };
+    </script>
+</body>
+</html>
